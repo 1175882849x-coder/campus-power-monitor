@@ -115,3 +115,23 @@ building, and the 60-second rolling averages alongside overload thresholds.
 The dashboard supports a `DATABASE_URL` environment variable for a hosted
 PostgreSQL connection. A deployment also needs a running Kafka broker,
 producer, and both consumers to keep that database current.
+
+## Sequential modeling extension
+
+The metrics consumer fits a separate first-order autoregressive model for
+each building as readings arrive. It predicts the next power reading from
+the current reading, using up to 120 recent consecutive pairs with at least
+12 training pairs. Pairs separated by more than 15 seconds are excluded.
+Forecasts are stored in PostgreSQL when issued. The dashboard scores each
+stored forecast against the next observed reading and compares both methods
+on the same events. The baseline predicts that the next reading will equal
+the last reading. The chart aligns each forecast with its actual target time.
+
+A local live snapshot scored 25 readings across the three buildings. The
+model's mean absolute error was 1.58 kW, compared with 1.62 kW for the
+last-reading baseline. The difference is small and the readings are synthetic.
+Scores vary with the stream, and the baseline can perform better in some
+windows. This evaluation measures one-step forecasting on this simulation.
+
+For an existing local setup, reapply `schema.sql` and restart
+`compute_metrics.py` to enable forecasts while preserving prior readings.

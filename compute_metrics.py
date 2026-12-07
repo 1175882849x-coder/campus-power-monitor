@@ -24,14 +24,44 @@ metric AS (
           AND observed_at <= reading.observed_at
           AND event_id <> reading.event_id
     ) AS history
+),
+forecast AS (
+    SELECT metric.*,
+           CASE WHEN model.training_pairs >= 12 THEN
+               model.intercept + model.slope * metric.power_kw
+           END AS next_power_forecast_kw
+    FROM metric
+    CROSS JOIN LATERAL (
+        SELECT REGR_COUNT(power_kw, previous_kw) AS training_pairs,
+               REGR_INTERCEPT(power_kw, previous_kw) AS intercept,
+               REGR_SLOPE(power_kw, previous_kw) AS slope
+        FROM (
+            SELECT power_kw,
+                   CASE WHEN observed_at - LAG(observed_at) OVER sequence
+                                  <= INTERVAL '15 seconds'
+                        THEN LAG(power_kw) OVER sequence END AS previous_kw
+            FROM (
+                (SELECT event_id, observed_at, power_kw
+                 FROM building_power_metrics
+                 WHERE building_id = metric.building_id
+                   AND (observed_at, event_id) < (metric.observed_at, metric.event_id)
+                 ORDER BY observed_at DESC, event_id DESC
+                 LIMIT 120)
+                UNION ALL
+                SELECT metric.event_id, metric.observed_at, metric.power_kw
+            ) AS readings
+            WINDOW sequence AS (ORDER BY observed_at, event_id)
+        ) AS pairs
+    ) AS model
 )
 INSERT INTO building_power_metrics (
     event_id, observed_at, building_id, power_kw, rolling_avg_kw,
-    sample_count, overload_threshold_kw, is_overload
+    sample_count, overload_threshold_kw, is_overload, next_power_forecast_kw
 )
 SELECT event_id, observed_at, building_id, power_kw, rolling_avg_kw,
-       sample_count, overload_threshold_kw, rolling_avg_kw > overload_threshold_kw
-FROM metric
+       sample_count, overload_threshold_kw, rolling_avg_kw > overload_threshold_kw,
+       next_power_forecast_kw
+FROM forecast
 ON CONFLICT (event_id) DO NOTHING
 """
 

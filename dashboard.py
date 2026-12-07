@@ -33,10 +33,11 @@ def read_dashboard_data():
             ORDER BY observed_at
             """,
             """
-            SELECT observed_at, building_id, rolling_avg_kw, overload_threshold_kw
+            SELECT observed_at, building_id, power_kw, rolling_avg_kw,
+                   overload_threshold_kw, next_power_forecast_kw
             FROM building_power_metrics
             WHERE observed_at >= NOW() - INTERVAL '5 minutes'
-            ORDER BY observed_at
+            ORDER BY observed_at, event_id
             """,
         )
         for query in queries:
@@ -97,7 +98,7 @@ def live_dashboard():
         st.info("Waiting for the stream processor to publish rolling averages.")
         return
 
-    series = metrics.melt(
+    series = metrics.drop(columns=["power_kw"]).melt(
         id_vars=["observed_at", "building_id"],
         value_vars=["rolling_avg_kw", "overload_threshold_kw"],
         var_name="series",
@@ -108,6 +109,62 @@ def live_dashboard():
     )
     st.altair_chart(
         alt.Chart(series).mark_line().encode(
+            x=time_axis,
+            y=alt.Y("power_kw:Q", title="Power (kW)", scale=alt.Scale(zero=False)),
+            color=building_color,
+            strokeDash=alt.StrokeDash("series:N", title="Series"),
+            tooltip=["building_id:N", "series:N", "power_kw:Q"],
+        )
+    )
+
+
+    show_forecast_results(metrics, time_axis, building_color)
+
+
+def show_forecast_results(metrics, time_axis, building_color):
+    st.subheader("Next-reading forecast")
+    latest = metrics.drop_duplicates("building_id", keep="last")
+    forecasts = latest.dropna(subset=["next_power_forecast_kw"])
+    if forecasts.empty:
+        st.info("Collecting training samples for the next-reading forecast.")
+        return
+
+    st.dataframe(
+        forecasts[["building_id", "power_kw", "next_power_forecast_kw"]].rename(
+            columns={
+                "building_id": "Building",
+                "power_kw": "Latest reading (kW)",
+                "next_power_forecast_kw": "Next forecast (kW)",
+            }
+        ).round(2),
+        hide_index=True,
+    )
+    groups = metrics.groupby("building_id")
+    previous = groups[["next_power_forecast_kw", "power_kw", "observed_at"]].shift()
+    timely = (metrics["observed_at"] - previous["observed_at"]) <= pd.Timedelta(seconds=15)
+    scored = timely & previous["next_power_forecast_kw"].notna()
+    if not scored.any():
+        st.info("Waiting for actual readings to score the forecasts.")
+        return
+
+    results = metrics.loc[scored, ["observed_at", "building_id", "power_kw"]].copy()
+    results["Forecast"] = previous.loc[scored, "next_power_forecast_kw"]
+    results["Last reading"] = previous.loc[scored, "power_kw"]
+    model_mae = (results["Forecast"] - results["power_kw"]).abs().mean()
+    baseline_mae = (results["Last reading"] - results["power_kw"]).abs().mean()
+    st.caption(
+        f"{len(results)} scored readings in the last five minutes. "
+        f"Mean absolute error: model {model_mae:.2f} kW, "
+        f"last-reading baseline {baseline_mae:.2f} kW."
+    )
+    lines = results.rename(columns={"power_kw": "Actual"}).melt(
+        id_vars=["observed_at", "building_id"],
+        value_vars=["Actual", "Forecast"],
+        var_name="series",
+        value_name="power_kw",
+    )
+    st.altair_chart(
+        alt.Chart(lines).mark_line(point=True).encode(
             x=time_axis,
             y=alt.Y("power_kw:Q", title="Power (kW)", scale=alt.Scale(zero=False)),
             color=building_color,

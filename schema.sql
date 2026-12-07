@@ -20,3 +20,6 @@ CREATE TABLE IF NOT EXISTS building_power_metrics (
 
 CREATE INDEX IF NOT EXISTS building_power_metrics_building_time_idx
     ON building_power_metrics (building_id, observed_at);
+
+ALTER TABLE building_power_metrics
+    ADD COLUMN IF NOT EXISTS next_power_forecast_kw DOUBLE PRECISION;
