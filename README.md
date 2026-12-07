@@ -1,6 +1,6 @@
 # Campus Power Monitor
 
-**Public dashboard:** Deployment pending.
+**Public dashboard:** [Campus Power Monitor](https://misc-pays-delivered-emperor.trycloudflare.com)
 
 Campus Power Monitor simulates electric meter readings for a library, a dorm,
 and a laboratory. The dashboard shows the latest load across the campus and
