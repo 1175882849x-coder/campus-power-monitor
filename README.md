@@ -127,11 +127,20 @@ stored forecast against the next observed reading and compares both methods
 on the same events. The baseline predicts that the next reading will equal
 the last reading. The chart aligns each forecast with its actual target time.
 
-A local live snapshot scored 25 readings across the three buildings. The
-model's mean absolute error was 1.58 kW, compared with 1.62 kW for the
-last-reading baseline. The difference is small and the readings are synthetic.
-Scores vary with the stream, and the baseline can perform better in some
-windows. This evaluation measures one-step forecasting on this simulation.
+A local live run scored 1,391 one-step forecasts during approximately 23 minutes
+on December 7, 2026, from 10:11 to 10:34 UTC.
+
+| Building | Scored forecasts | Model MAE (kW) | Last-reading baseline MAE (kW) |
+| --- | ---: | ---: | ---: |
+| Dorm A | 464 | 1.649 | 1.691 |
+| Library | 463 | 1.640 | 1.692 |
+| Science Hall | 464 | 1.624 | 1.695 |
+
+The model improved slightly for all three buildings in this run. The synthetic
+generator drifts toward each building's baseline, so a model that learns that
+pattern can improve on holding the last value constant. The improvement is
+specific to this simulation and evaluation window. Live scores vary, and the
+baseline can perform better in shorter windows.
 
 For an existing local setup, reapply `schema.sql` and restart
 `compute_metrics.py` to enable forecasts while preserving prior readings.
